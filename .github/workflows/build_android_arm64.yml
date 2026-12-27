@@ -43,10 +43,8 @@ jobs:
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
           "$SDKMANAGER" "platforms;android-37.0"
+          "$SDKMANAGER" "build-tools;37.0.0"
           "$SDKMANAGER" "ndk;28.2.13676358"
-          BT=$("$SDKMANAGER" --list 2>/dev/null | grep -oE 'build-tools;[0-9]+(\.[0-9]+)+' | sort -V | tail -1)
-          echo "Using $BT"
-          "$SDKMANAGER" "$BT"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
 
