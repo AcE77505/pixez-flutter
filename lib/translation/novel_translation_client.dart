@@ -2,13 +2,15 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 
+import 'ali_translation_client.dart';
 import 'niutrans_client.dart';
 
 enum NovelTranslator {
   niuTrans('小牛翻译'),
   deepLFree('DeepL API Free'),
   deepLPro('DeepL API Pro'),
-  azure('Azure Translator');
+  azure('Azure Translator'),
+  aliTranslate('阿里翻译（通用版）');
 
   const NovelTranslator(this.label);
   final String label;
@@ -17,7 +19,7 @@ enum NovelTranslator {
 /// Credentials and redirect policy are scoped to each request. The HTTP client
 /// is independent of Pixiv's login headers, interceptors and image proxies.
 class NovelTranslationClient {
-  NovelTranslationClient({Dio? dio})
+  NovelTranslationClient({Dio? dio, AliTranslationClient? ali})
     : _dio =
           dio ??
           Dio(
@@ -26,9 +28,11 @@ class NovelTranslationClient {
               sendTimeout: const Duration(seconds: 20),
               receiveTimeout: const Duration(seconds: 45),
             ),
-          );
+          ),
+      _ali = ali ?? AliTranslationClient(dio: dio);
 
   final Dio _dio;
+  final AliTranslationClient _ali;
 
   Future<String> translate(
     NovelTranslator provider,
@@ -36,9 +40,13 @@ class NovelTranslationClient {
     String key,
     CancelToken token, {
     String region = '',
+    String aliAccessKeyId = '',
   }) async {
     if (provider == NovelTranslator.niuTrans) {
       throw ArgumentError.value(provider, 'provider');
+    }
+    if (provider == NovelTranslator.aliTranslate) {
+      return _ali.translate(source, aliAccessKeyId, key, token);
     }
     final azure = provider == NovelTranslator.azure;
     final url = switch (provider) {

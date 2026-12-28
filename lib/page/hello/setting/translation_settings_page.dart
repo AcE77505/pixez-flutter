@@ -63,6 +63,9 @@ class _TranslationFormState extends State<_TranslationForm> {
       p: TextEditingController(text: widget.settings.providerKeys[p]),
   };
   late final _region = TextEditingController(text: widget.settings.azureRegion);
+  late final _aliKeyId = TextEditingController(
+    text: widget.settings.aliAccessKeyId,
+  );
   late NiuTextApi _textApi = widget.settings.textApi;
   late bool _autoNovel = widget.settings.autoNovel;
   late bool _autoManga = widget.settings.autoManga;
@@ -79,6 +82,7 @@ class _TranslationFormState extends State<_TranslationForm> {
         entry.key: entry.value.text.trim(),
     },
     azureRegion: _region.text.trim(),
+    aliAccessKeyId: _aliKeyId.text.trim(),
     textKey: _textKey.text.trim(),
     textApi: _textApi,
     textAppId: _textApi == NiuTextApi.flash ? _textAppId.text.trim() : '',
@@ -92,6 +96,7 @@ class _TranslationFormState extends State<_TranslationForm> {
   void dispose() {
     _test?.cancel();
     _region.dispose();
+    _aliKeyId.dispose();
     for (final controller in _providerKeys.values) {
       controller.dispose();
     }
@@ -106,6 +111,7 @@ class _TranslationFormState extends State<_TranslationForm> {
     final settings = _current;
     if ((_autoNovel ||
             settings.selectedTextKey.isNotEmpty ||
+            settings.aliAccessKeyId.isNotEmpty ||
             (_provider == NovelTranslator.niuTrans &&
                 _textApi == NiuTextApi.flash &&
                 settings.textAppId.isNotEmpty)) &&
@@ -207,6 +213,13 @@ class _TranslationFormState extends State<_TranslationForm> {
         ),
         if (_textApi == NiuTextApi.flash) _field(_textAppId, '文本翻译 App ID'),
         _field(_textKey, '文本翻译 API Key', secret: true),
+      ] else if (_provider == NovelTranslator.aliTranslate) ...[
+        _field(_aliKeyId, '阿里翻译 AccessKey ID'),
+        _field(
+          _providerKeys[_provider]!,
+          '阿里翻译 AccessKey Secret',
+          secret: true,
+        ),
       ] else
         _field(
           _providerKeys[_provider]!,

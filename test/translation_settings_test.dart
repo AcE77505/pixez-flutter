@@ -121,6 +121,43 @@ void main() {
     expect(switched.azureRegion, 'japaneast');
   });
 
+  testWidgets('阿里翻译 shows both AccessKey fields and saves them', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+
+    await openSettings(tester);
+    await chooseProvider(tester, '阿里翻译（通用版）');
+    expect(find.text('阿里翻译 AccessKey ID'), findsOneWidget);
+    expect(find.text('阿里翻译 AccessKey Secret'), findsOneWidget);
+    expect(find.text('文本翻译 API Key'), findsNothing);
+
+    await tester.enterText(
+      find.ancestor(
+        of: find.text('阿里翻译 AccessKey ID'),
+        matching: find.byType(TextField),
+      ),
+      'test-ak',
+    );
+    await tester.enterText(
+      find.ancestor(
+        of: find.text('阿里翻译 AccessKey Secret'),
+        matching: find.byType(TextField),
+      ),
+      'test-secret',
+    );
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+
+    final saved = await TranslationSettings.load();
+    expect(saved.novelProvider, NovelTranslator.aliTranslate);
+    expect(saved.aliAccessKeyId, 'test-ak');
+    expect(saved.selectedTextKey, 'test-secret');
+    expect(saved.configured(TranslationKind.novel), isTrue);
+  });
+
   testWidgets('saving an empty form clears stored credentials', (tester) async {
     tester.view.physicalSize = const Size(1080, 2400);
     tester.view.devicePixelRatio = 3;

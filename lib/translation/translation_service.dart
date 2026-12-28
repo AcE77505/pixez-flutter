@@ -23,6 +23,7 @@ class TranslationSettings {
     this.novelProvider = NovelTranslator.niuTrans,
     this.providerKeys = const {},
     this.azureRegion = '',
+    this.aliAccessKeyId = '',
     this.textKey = '',
     this.textApi = NiuTextApi.pro,
     this.textAppId = '',
@@ -35,6 +36,7 @@ class TranslationSettings {
   final NovelTranslator novelProvider;
   final Map<NovelTranslator, String> providerKeys;
   final String azureRegion;
+  final String aliAccessKeyId;
   final String textKey;
 
   String get selectedTextKey => novelProvider == NovelTranslator.niuTrans
@@ -56,7 +58,9 @@ class TranslationSettings {
       selectedTextKey.isNotEmpty &&
           (novelProvider != NovelTranslator.niuTrans ||
               textApi != NiuTextApi.flash ||
-              textAppId.isNotEmpty),
+              textAppId.isNotEmpty) &&
+          (novelProvider != NovelTranslator.aliTranslate ||
+              aliAccessKeyId.isNotEmpty),
     TranslationKind.manga => imageAppId.isNotEmpty && imageKey.isNotEmpty,
   };
 
@@ -91,6 +95,7 @@ class TranslationSettings {
             provider: data[provider.name] as String,
       },
       azureRegion: data['azureRegion'] as String? ?? '',
+      aliAccessKeyId: data['aliAccessKeyId'] as String? ?? '',
       textKey: data['textKey'] as String? ?? '',
       textApi:
           NiuTextApi.values
@@ -109,6 +114,7 @@ class TranslationSettings {
     if (novelProvider == NovelTranslator.niuTrans &&
         providerKeys.values.every((key) => key.isEmpty) &&
         azureRegion.isEmpty &&
+        aliAccessKeyId.isEmpty &&
         textKey.isEmpty &&
         textAppId.isEmpty &&
         imageKey.isEmpty &&
@@ -121,6 +127,7 @@ class TranslationSettings {
           'novelProvider': novelProvider.name,
           for (final entry in providerKeys.entries) entry.key.name: entry.value,
           'azureRegion': azureRegion,
+          'aliAccessKeyId': aliAccessKeyId,
           'textKey': textKey,
           'textApi': textApi.name,
           'textAppId': textAppId,
@@ -171,6 +178,7 @@ class TranslationService {
           settings.selectedTextKey,
           token,
           region: settings.azureRegion,
+          aliAccessKeyId: settings.aliAccessKeyId,
         );
 
   Future<String> text(

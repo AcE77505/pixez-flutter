@@ -1,8 +1,11 @@
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pixez/translation/ali_translation_client.dart';
 import 'package:pixez/translation/niutrans_client.dart';
 import 'package:pixez/translation/novel_translation_client.dart';
 import 'package:pixez/translation/reader_translation.dart';
@@ -26,6 +29,24 @@ class _StubAdapter implements HttpClientAdapter {
 
   @override
   void close({bool force = false}) {}
+}
+
+/// Mirrors the RPC signing rules documented by Alibaba Cloud instead of calling
+/// the private helper, so a regression in canonicalization is visible here.
+String _aliEncode(String value) => Uri.encodeComponent(value)
+    .replaceAll('+', '%20')
+    .replaceAll('*', '%2A')
+    .replaceAll('%7E', '~');
+
+String _aliSignature(Map<String, String> fields, String secret) {
+  final canonical = SplayTreeMap<String, String>.of(fields).entries
+      .map((entry) => '${_aliEncode(entry.key)}=${_aliEncode(entry.value)}')
+      .join('&');
+  final digest = Hmac(
+    sha1,
+    utf8.encode('$secret&'),
+  ).convert(utf8.encode('POST&${_aliEncode('/')}&${_aliEncode(canonical)}'));
+  return base64Encode(digest.bytes);
 }
 
 void main() {
@@ -145,6 +166,103 @@ void main() {
       }
     },
   );
+
+  test('阿里翻译通用版 signs the RPC request and reads Data.Translated', () async {
+    final fields = {
+      'AccessKeyId': 'test-ak',
+      'Action': 'TranslateGeneral',
+      'Format': 'JSON',
+      'FormatType': 'text',
+      'RegionId': 'cn-hangzhou',
+      'Scene': 'general',
+      'SignatureMethod': 'HMAC-SHA1',
+      'SignatureNonce': 'fixed-nonce',
+      'SignatureVersion': '1.0',
+      'SourceLanguage': 'ja',
+      'SourceText': '東京 & 大阪',
+      'TargetLanguage': 'zh',
+      'Timestamp': '2023-07-17T04:55:09Z',
+      'Version': '2018-10-12',
+    };
+    final dio = Dio();
+    dio.httpClientAdapter = _StubAdapter((request, body) {
+      expect(request.method, 'POST');
+      expect(request.uri.host, 'mt.cn-hangzhou.aliyuncs.com');
+      expect(request.contentType, Headers.formUrlEncodedContentType);
+      expect(
+        ascii.decode(body, allowInvalid: true),
+        isNot(contains('test-secret')),
+      );
+      expect(Uri.splitQueryString(utf8.decode(body)), {
+        ...fields,
+        'Signature': _aliSignature(fields, 'test-secret'),
+      });
+      return ResponseBody.fromString(
+        '{"Code":"200","Message":"success","Data":{"Translated":"东京和大阪","WordCount":"5"}}',
+        200,
+      );
+    });
+    final client = AliTranslationClient(
+      dio: dio,
+      now: () => DateTime.utc(2023, 7, 17, 4, 55, 9),
+      nonce: () => 'fixed-nonce',
+    );
+    expect(
+      await client.translate(
+        '東京 & 大阪',
+        'test-ak',
+        'test-secret',
+        CancelToken(),
+      ),
+      '东京和大阪',
+    );
+  });
+
+  test('阿里翻译通用版 keeps the API code and hides the server message', () async {
+    final dio = Dio();
+    dio.httpClientAdapter = _StubAdapter(
+      (_, _) => ResponseBody.fromString(
+        '{"Code":"SignatureDoesNotMatch","Message":"sensitive server message"}',
+        400,
+      ),
+    );
+    await expectLater(
+      AliTranslationClient(dio: dio).translate(
+        'テスト',
+        'test-ak',
+        'test-secret',
+        CancelToken(),
+      ),
+      throwsA(
+        isA<TranslationFailure>()
+            .having(
+              (e) => e.message,
+              'message',
+              contains('SignatureDoesNotMatch'),
+            )
+            .having((e) => e.message, 'message', isNot(contains('sensitive'))),
+      ),
+    );
+  });
+
+  test('阿里翻译需要 AccessKey ID 和 Secret 两份凭据', () {
+    const both = TranslationSettings(
+      novelProvider: NovelTranslator.aliTranslate,
+      providerKeys: {NovelTranslator.aliTranslate: 'secret'},
+      aliAccessKeyId: 'ak',
+    );
+    expect(both.configured(TranslationKind.novel), isTrue);
+    const secretOnly = TranslationSettings(
+      novelProvider: NovelTranslator.aliTranslate,
+      providerKeys: {NovelTranslator.aliTranslate: 'secret'},
+    );
+    expect(secretOnly.configured(TranslationKind.novel), isFalse);
+    const idOnly = TranslationSettings(
+      novelProvider: NovelTranslator.aliTranslate,
+      aliAccessKeyId: 'ak',
+    );
+    expect(idOnly.configured(TranslationKind.novel), isFalse);
+  });
 
   test('chunks are bounded, preserve text and do not split code points', () {
     const source = '冒頭です。\n続き𠮷野家。\n最後です。';
