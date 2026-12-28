@@ -33,10 +33,28 @@ class _StubAdapter implements HttpClientAdapter {
 
 /// Mirrors the RPC signing rules documented by Alibaba Cloud instead of calling
 /// the private helper, so a regression in canonicalization is visible here.
-String _aliEncode(String value) => Uri.encodeComponent(value)
-    .replaceAll('+', '%20')
-    .replaceAll('*', '%2A')
-    .replaceAll('%7E', '~');
+///
+/// Only `A-Z a-z 0-9 - _ . ~` stay literal: `Uri.encodeComponent` would leave
+/// `! ' ( ) *` unescaped and silently produce a different signature.
+String _aliEncode(String value) {
+  final buffer = StringBuffer();
+  for (final byte in utf8.encode(value)) {
+    final unreserved =
+        (byte >= 0x41 && byte <= 0x5a) ||
+        (byte >= 0x61 && byte <= 0x7a) ||
+        (byte >= 0x30 && byte <= 0x39) ||
+        byte == 0x2d ||
+        byte == 0x5f ||
+        byte == 0x2e ||
+        byte == 0x7e;
+    if (unreserved) {
+      buffer.writeCharCode(byte);
+    } else {
+      buffer.write('%${byte.toRadixString(16).toUpperCase().padLeft(2, '0')}');
+    }
+  }
+  return buffer.toString();
+}
 
 String _aliSignature(Map<String, String> fields, String secret) {
   final canonical = SplayTreeMap<String, String>.of(fields).entries
@@ -217,6 +235,33 @@ void main() {
       '东京和大阪',
     );
   });
+
+  test(
+    '阿里翻译通用版 escapes ! \' ( ) * so novel text still signs correctly',
+    () async {
+      // 参考值由独立实现（Python hmac/quote 严格 RFC 3986）算出，这里不再依赖
+      // 本文件里的镜像签名函数，避免实现与断言一起错。
+      const sourceText = "A!B'C(D)E*F&G=H 東京 〜 …";
+      final dio = Dio();
+      dio.httpClientAdapter = _StubAdapter((request, body) {
+        final sent = Uri.splitQueryString(
+          utf8.decode(body),
+          encoding: utf8,
+        );
+        expect(sent['SourceText'], sourceText);
+        expect(sent['Signature'], '9Cn0XlH33P5mRTCVHuU/yzsIOvI=');
+        return ResponseBody.fromString(
+          '{"Code":"200","Data":{"Translated":"译"}}',
+          200,
+        );
+      });
+      await AliTranslationClient(
+        dio: dio,
+        now: () => DateTime.utc(2023, 7, 17, 4, 55, 9),
+        nonce: () => 'fixed-nonce',
+      ).translate(sourceText, 'test-ak', 'test-secret', CancelToken());
+    },
+  );
 
   test('阿里翻译通用版 keeps the API code and hides the server message', () async {
     final dio = Dio();

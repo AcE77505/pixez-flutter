@@ -100,10 +100,31 @@ class AliTranslationClient {
     return base64Encode(digest.bytes);
   }
 
-  static String _encode(String value) => Uri.encodeComponent(value)
-      .replaceAll('+', '%20')
-      .replaceAll('*', '%2A')
-      .replaceAll('%7E', '~');
+  /// RFC 3986 percent-encoding: only `A-Z a-z 0-9 - _ . ~` stay literal.
+  ///
+  /// `Uri.encodeComponent` leaves `! ' ( ) *` untouched, which changes the
+  /// canonical string whenever the novel text contains them and makes the
+  /// server reject the signature.
+  static String _encode(String value) {
+    final buffer = StringBuffer();
+    for (final byte in utf8.encode(value)) {
+      final unreserved =
+          (byte >= 0x41 && byte <= 0x5a) ||
+          (byte >= 0x61 && byte <= 0x7a) ||
+          (byte >= 0x30 && byte <= 0x39) ||
+          byte == 0x2d ||
+          byte == 0x5f ||
+          byte == 0x2e ||
+          byte == 0x7e;
+      if (unreserved) {
+        buffer.writeCharCode(byte);
+      } else {
+        buffer.write('%');
+        buffer.write(byte.toRadixString(16).toUpperCase().padLeft(2, '0'));
+      }
+    }
+    return buffer.toString();
+  }
 
   static String _timestamp(DateTime now) {
     final utc = now.toUtc();
