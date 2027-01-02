@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:image/image.dart' as image;
@@ -71,14 +72,31 @@ class TranslationSettings {
         TranslationKind.manga => autoManga,
       };
 
-  static const _storage = FlutterSecureStorage();
+  static const _storage = FlutterSecureStorage(
+    aOptions: AndroidOptions(resetOnError: false),
+  );
+  static const _androidStorage = MethodChannel('pixez/translation_credentials');
   static final _prefs = SharedPreferencesAsync();
   static const _credentialsKey = 'niutrans_credentials_v1';
   static const _novelPreference = 'niutrans_auto_novel';
   static const _mangaPreference = 'niutrans_auto_manga';
 
+  static Future<String?> _readCredentials() async {
+    if (!Platform.isAndroid) return _storage.read(key: _credentialsKey);
+    final current = await _androidStorage.invokeMethod<String>('read');
+    if (current != null) return current;
+
+    // Copy readable settings on the next save. Do not reset or delete legacy
+    // ciphertext if Android cannot unwrap its key.
+    try {
+      return await _storage.read(key: _credentialsKey);
+    } on PlatformException {
+      return null;
+    }
+  }
+
   static Future<TranslationSettings> load() async {
-    final saved = await _storage.read(key: _credentialsKey);
+    final saved = await _readCredentials();
     final data = saved == null
         ? <String, dynamic>{}
         : jsonDecode(saved) as Map<String, dynamic>;
@@ -111,30 +129,32 @@ class TranslationSettings {
   }
 
   Future<void> save() async {
-    if (novelProvider == NovelTranslator.niuTrans &&
+    final empty = novelProvider == NovelTranslator.niuTrans &&
         providerKeys.values.every((key) => key.isEmpty) &&
         azureRegion.isEmpty &&
-        aliAccessKeyId.isEmpty &&
         textKey.isEmpty &&
+        aliAccessKeyId.isEmpty &&
         textAppId.isEmpty &&
         imageKey.isEmpty &&
-        imageAppId.isEmpty) {
-      await _storage.delete(key: _credentialsKey);
+        imageAppId.isEmpty;
+    final payload = empty
+        ? null
+        : jsonEncode({
+            'novelProvider': novelProvider.name,
+            for (final entry in providerKeys.entries) entry.key.name: entry.value,
+            'azureRegion': azureRegion,
+            'aliAccessKeyId': aliAccessKeyId,
+            'textKey': textKey,
+            'textApi': textApi.name,
+            'textAppId': textAppId,
+            'imageAppId': imageAppId,
+            'imageKey': imageKey,
+          });
+    if (Platform.isAndroid) {
+      // An explicit empty record prevents falling back to the old credentials.
+      await _androidStorage.invokeMethod<void>('write', payload ?? '{}');
     } else {
-      await _storage.write(
-        key: _credentialsKey,
-        value: jsonEncode({
-          'novelProvider': novelProvider.name,
-          for (final entry in providerKeys.entries) entry.key.name: entry.value,
-          'azureRegion': azureRegion,
-          'aliAccessKeyId': aliAccessKeyId,
-          'textKey': textKey,
-          'textApi': textApi.name,
-          'textAppId': textAppId,
-          'imageAppId': imageAppId,
-          'imageKey': imageKey,
-        }),
-      );
+      await _storage.write(key: _credentialsKey, value: payload);
     }
     await _prefs.setBool(_novelPreference, automatic(TranslationKind.novel));
     await _prefs.setBool(_mangaPreference, automatic(TranslationKind.manga));
